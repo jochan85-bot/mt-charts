@@ -24,3 +24,5 @@
 .mtc-pv{position:absolute;left:4px;top:0;z-index:2;pointer-events:none;font-size:10px;line-height:1.25;padding:0 3px;border-radius:3px;white-space:nowrap}
 /* 매매 지점 가격 글씨(markers 의 price 가 있을 때만) — 피벗 글씨와 같은 모양. 위치(left·top)는 mtchart.v1.js 가 매번 계산 */
 .mtc-mk{position:absolute;left:0;top:0;z-index:2;pointer-events:none;font-size:10px;line-height:1.25;padding:0 3px;border-radius:3px;white-space:nowrap}
+/* lines 의 선 글씨(「청산선 16.70」) — 피벗 글씨와 같은 크기, 글자색 = 선 색. 위치(left·top)는 mtchart.v1.js 가 매번 계산 */
+.mtc-ll{position:absolute;left:0;top:0;z-index:2;pointer-events:none;font-size:10px;line-height:1.25;padding:0 3px;border-radius:3px;white-space:nowrap}

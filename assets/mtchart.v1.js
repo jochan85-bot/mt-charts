@@ -16,6 +16,12 @@
        글씨가 왼쪽 위 범례 줄에 닿으면 선 바로 아래로 내려 쓴다.
        최근 1년 일봉 종가의 최댓값 3배 초과 또는 최솟값 1/3 미만이면 표시하지 않는다(PIV_HI·PIV_LO).
      - range = 처음 보이는 구간 m1·m3·m6·y1·y3·all (기본 y1). 화면에 기간 단추는 없다 — 손가락·휠로 확대·이동.
+     - lines(선택) = [{ id, label, style: 'solid'|'dashed', points: [{ date: 'YYYY-MM-DD', value: 양수 }, …] }] 최대 3개 — 날짜별 값을 잇는 계단선
+       (그날 값이 다음 값 전까지 유지). 항목이 잘못됐거나 points 가 비면 그 선만 무시한다. 없으면 종전과 완전히 같다.
+       id = 영문·숫자·-·_ 16자 이내(겹치면 뒤의 것 무시), label = 범례 이름 겸 글씨. 가격 축 라벨·마지막 값 꼬리표 없음. 값이 하루치뿐이면 점.
+       선 끝 옆(자리가 없으면 위·아래)에 작은 글씨 「<label> <마지막 값>」 — 다른 글씨와 겹치면 숨긴다. 선 끝이 그림 아래로 잘리면 아래 끝에 「… ↓」.
+       주봉 = 그 주의 마지막 값. 마지막 봉보다 뒤 날짜의 값은 오른쪽에 한 칸 더 그린다.
+       세로축 범위: 선 값도 넣되, 화면에 보이는 봉 최저가 × LINE_FLOOR 보다 낮은 값은 범위에서 뺀다(선이 아래로 잘려 보인다).
    데이터: <이 파일 위치>/../data/<시장>/<티커>.json = { schema: 2, t: [YYYYMMDD…], o, h, l, c, v, last_bar_date }
      데이터가 없거나(404·목록 _missing) 연속성이 의심되는 종목(목록 _suspect)은 「분할·병합 확인 중 — 차트 보류」 한 줄만 표시한다(데이터 없음은 「차트 데이터 없음」).
    라이브러리: TradingView Lightweight Charts™ 5.2.1 (Apache-2.0, 버전 고정 CDN + SRI). 못 불러오면 차트 자리에만 안내 문구.
@@ -24,7 +30,8 @@
      차트 안 왼쪽 위에 색 점 + 기간 숫자 1줄(일봉 「50 150 200」 · 주봉 「10 30 40」). 십자선 날짜·가격은 축 라벨(라이브러리 기본).
      출처: 차트 안 TradingView 로고(링크) + 차트 아래 NOTICE 문구 1줄(라이선스 요건 — 로고는 링크 요건만 충족).
    색: 호스트 페이지 글자색·배경 밝기를 읽어 맞춘다(배경 판정 = bgDark 한 함수). 상승·하락 색은 CSS 변수로 바꿀 수 있다
-     --mtc-up·--mtc-dn(두 시장 공통) 또는 --mtc-us-up·--mtc-us-dn·--mtc-kr-up·--mtc-kr-dn, 이동평균 --mtc-ma50·--mtc-ma150·--mtc-ma200.
+     --mtc-up·--mtc-dn(두 시장 공통) 또는 --mtc-us-up·--mtc-us-dn·--mtc-kr-up·--mtc-kr-dn, 이동평균 --mtc-ma50·--mtc-ma150·--mtc-ma200,
+     lines 의 선 --mtc-line-<id>(기본: id trail 노랑 · stop 분홍, 그 밖 id 는 하늘색·연두·분홍 순).
      기본값: 미국 상승 초록·하락 빨강, 한국 상승 빨강·하락 파랑. 200일선(주봉 40주선)은 밝은 배경 검정 계열·어두운 배경 흰색 계열
      (범례 점도 같은 색).
    가격 표시(축·십자선): 미국 = 1 이상 소수 2자리(쉼표), 1 미만 유효숫자 3자리 / 한국 = 원 단위 정수(쉼표). */
@@ -39,6 +46,9 @@
   var RANGES = { m1: 1, m3: 3, m6: 6, y1: 12, y3: 36, all: 0 };
   // 이동평균: d = 일봉 기간, w = 주봉 기간
   var MA = [{ k: '50', d: 50, w: 10, lw: 1 }, { k: '150', d: 150, w: 30, lw: 2 }, { k: '200', d: 200, w: 40, lw: 2 }];
+  var LINE_MAX = 3, LINE_FLOOR = 0.7;                     // lines: 최대 개수 · 세로축 범위 하한 = 보이는 봉 최저가 × 0.7(임의값)
+  var LPAL = { light: { trail: '#b7860b', stop: '#db2777', etc: ['#0891b2', '#65a30d', '#c026d3'] },
+               dark:  { trail: '#facc15', stop: '#ff6fb5', etc: ['#22d3ee', '#a3e635', '#f0abfc'] } };
   var PIV_HI = 3, PIV_LO = 1 / 3;                         // 피벗 허용 범위 = 최근 1년 종가 [최솟값 × 1/3, 최댓값 × 3]
   var PAL = {   // 이동평균 = 밝은/어두운 판 각각 판별 검사 통과 단계, 봉 = 시장 관행
     light: { ma: { '50': '#eb6834', '150': '#6250d6', '200': '#222222' },
@@ -107,7 +117,7 @@
   function weekly(a) {                                    // 월요일 시작 주: 시가 첫 봉, 고가 최대, 저가 최소, 종가 마지막 봉, 거래량 합
     var w = [], cur = null, key = null;
     a.forEach(function (b) {
-      var dow = new Date(b.time * 1000).getUTCDay(), k = b.time - ((dow + 6) % 7) * 86400;
+      var k = weekKey(b.time);
       if (k !== key) { if (cur) w.push(cur); key = k; cur = { time: b.time, open: b.open, high: b.high, low: b.low, close: b.close, vol: b.vol, last: b.time }; }
       else { if (b.high > cur.high) cur.high = b.high; if (b.low < cur.low) cur.low = b.low; cur.close = b.close; cur.vol += b.vol; cur.last = b.time; }
     });
@@ -160,6 +170,28 @@
     var f = toTime(x.from), t = toTime(x.to);
     return (f !== null && t !== null && f < t) ? { from: f, to: t } : null;
   }
+  function cleanLines(x) {                                // 잘못된 선만 버린다. 반환 [{ id, label, dashed, pts: [{ time, value }] }]
+    if (!Array.isArray(x)) return [];
+    var out = [], seen = {};
+    x.forEach(function (l) {
+      if (out.length >= LINE_MAX || !l || typeof l !== 'object' || !Array.isArray(l.points)) return;
+      var id = String(l.id || ''), label = typeof l.label === 'string' ? l.label.slice(0, 12) : '';
+      if (!/^[A-Za-z0-9_-]{1,16}$/.test(id) || seen['$' + id] || !label) return;
+      var by = {};
+      l.points.forEach(function (p) {
+        if (!p || typeof p !== 'object') return;
+        var t = toTime(p.date), v = cleanPivot(p.value);
+        if (t !== null && v !== null) by[t] = v;
+      });
+      var pts = Object.keys(by).map(Number).sort(function (a, b) { return a - b; }).map(function (t) { return { time: t, value: by[t] }; });
+      if (!pts.length) return;
+      seen['$' + id] = true;
+      out.push({ id: id, label: label, dashed: l.style === 'dashed', pts: pts });
+    });
+    return out;
+  }
+  function weekKey(t) { return t - ((new Date(t * 1000).getUTCDay() + 6) % 7) * 86400; }
+  function esc(x) { return String(x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function cleanPivot(x) {                                // 양수 유한 숫자(숫자 또는 '116.97'·'34000' 같은 글자)만, 그 밖 null
     if (typeof x === 'string') x = /^\s*\d+(\.\d+)?\s*$/.test(x) ? parseFloat(x) : NaN;
     return (typeof x === 'number' && isFinite(x) && x > 0) ? x : null;
@@ -183,7 +215,8 @@
     var st = { iv: 'd', range: Object.prototype.hasOwnProperty.call(RANGES, opt.range) ? opt.range : 'y1' };
     var marks = cleanMarks(opt.markers), pv = cleanPivot(opt.pivot), fc = cleanFocus(opt.focus);
     var priced = marks.some(function (q) { return q.p !== undefined; });   // 가격 글씨 있는 지점이 하나라도 있을 때만 새 경로
-    var H = { key: m + '/' + t, el: el, st: st, state: 'wait', chart: null, cs: null, vs: null, mas: {}, D: null, W: null, mk: null, pl: null, io: null };
+    var lines = cleanLines(opt.lines);                    // 비면 아래의 선 관련 경로는 전부 지나간다
+    var H = { key: m + '/' + t, el: el, st: st, state: 'wait', chart: null, cs: null, vs: null, mas: {}, D: null, W: null, mk: null, pl: null, io: null, ls: {}, ld: {} };
     var LW = null, fmt = m === 'KR' ? fmtKR : fmtUS, plot, ui = {}, mq = null, dead = false, raf = 0;
     el.__mtc = H;
     el.classList.add('mtc'); el.setAttribute('data-market', m);
@@ -199,7 +232,9 @@
       var a = function (al) { return 'rgba(' + ink[0] + ',' + ink[1] + ',' + ink[2] + ',' + al + ')'; };
       var lo = m.toLowerCase(), ma = {};
       MA.forEach(function (x) { ma[x.k] = cv('--mtc-ma' + x.k) || P.ma[x.k]; });
-      return { up: cv('--mtc-' + lo + '-up') || cv('--mtc-up') || P[m][0], dn: cv('--mtc-' + lo + '-dn') || cv('--mtc-dn') || P[m][1],
+      var LP = B.dark ? LPAL.dark : LPAL.light, ln = {}, ne = 0;
+      lines.forEach(function (L) { ln[L.id] = cv('--mtc-line-' + L.id) || (L.id === 'trail' || L.id === 'stop' ? LP[L.id] : LP.etc[ne++ % LP.etc.length]); });
+      return { ln: ln, up: cv('--mtc-' + lo + '-up') || cv('--mtc-up') || P[m][0], dn: cv('--mtc-' + lo + '-dn') || cv('--mtc-dn') || P[m][1],
                text: a(0.78), grid: a(0.09), border: a(0.28), ink: a(0.92), piv: a(0.7), ma: ma,
                // 피벗 글씨 = 배경 판정에 맞춘 글자색 + 같은 배경색 반투명 바탕(밑의 봉이 비쳐 보이는 정도)
                pvText: B.dark ? 'rgba(240,240,240,0.92)' : 'rgba(20,20,20,0.85)', pvBg: 'rgba(' + B.bg.join(',') + ',0.6)' };
@@ -216,12 +251,80 @@
       if (top + h > ph) { L.style.display = 'none'; return; }
       L.style.top = Math.round(top) + 'px';
     }
-    function pvSoon() { if ((ui.pv || priced) && !raf && !dead) raf = requestAnimationFrame(priced ? relay : pvPlace); }
-    function relay() { raf = 0; if (dead || !H.chart) return; if (ui.pv) pvPlace(); lblPlace(); }   // 가격 글씨: 피벗 글씨 자리를 먼저 정하고 지점 글씨를 피해 놓는다
+    function pvSoon() { if ((ui.pv || priced || lines.length) && !raf && !dead) raf = requestAnimationFrame(priced || lines.length ? relay : pvPlace); }
+    function relay() { raf = 0; if (dead || !H.chart) return; if (ui.pv) pvPlace(); lblPlace(); llPlace(); }   // 가격 글씨: 피벗 글씨 자리를 먼저 정하고 지점 글씨를 피해 놓는다
     function cur() { return st.iv === 'w' ? H.W : H.D; }
     function maLen(x) { return st.iv === 'w' ? x.w : x.d; }
     function legend() {                                   // 차트 안 왼쪽 위 1줄 — 지금 그려진 선의 기간 숫자
-      ui.lg.innerHTML = MA.map(function (x) { return '<span><i style="background:' + H.col.ma[x.k] + '"></i>' + maLen(x) + '</span>'; }).join('');
+      ui.lg.innerHTML = MA.map(function (x) { return '<span><i style="background:' + H.col.ma[x.k] + '"></i>' + maLen(x) + '</span>'; }).join('') +
+        lines.map(function (L) { return '<span><i style="background:' + esc(H.col.ln[L.id]) + '"></i>' + esc(L.label) + '</span>'; }).join('');
+    }
+    function lineData(L) {                                // 지금 보기의 선 데이터(첫 봉 앞의 값은 버림). 주봉 = 그 주의 마지막 값을 그 주 봉 자리에
+      var first = cur()[0].time, pts = L.pts.filter(function (p) { return p.time >= H.D[0].time; });
+      if (st.iv !== 'w') return pts.filter(function (p) { return p.time >= first; }).map(function (p) { return { time: p.time, value: p.value }; });
+      var at = {}, by = {}, keys = [];
+      H.W.forEach(function (b) { at[weekKey(b.time)] = b.time; });
+      pts.forEach(function (p) {
+        var k = weekKey(p.time);
+        if (!by[k]) { by[k] = { time: at[k] !== undefined ? at[k] : p.time, value: p.value }; keys.push(k); }
+        by[k].value = p.value;
+      });
+      return keys.map(function (k) { return by[k]; });
+    }
+    function lineScale(L) {                               // 세로축 자동 범위: 보이는 구간의 선 값 중 (보이는 봉 최저가 × LINE_FLOOR) 이상만
+      return function (orig) {
+        var vr = H.chart && H.chart.timeScale().getVisibleRange();
+        if (!vr) return orig();
+        var a = cur(), lo = Infinity, mn = Infinity, mx = -Infinity;
+        for (var i = 0; i < a.length; i++) if (a[i].time >= vr.from && a[i].time <= vr.to && a[i].low < lo) lo = a[i].low;
+        var floor = lo === Infinity ? 0 : lo * LINE_FLOOR, d = H.ld[L.id] || [];
+        for (var j = 0; j < d.length; j++) {
+          // 계단선: 다음 값이 화면에 들어오기 전까지 이어지므로, 왼쪽 밖의 마지막 값도 화면에 걸쳐 있다
+          if (d[j].time > vr.to || (j + 1 < d.length && d[j + 1].time <= vr.from)) continue;
+          var v = d[j].value; if (v < floor) continue;
+          if (v < mn) mn = v; if (v > mx) mx = v;
+        }
+        return mx === -Infinity ? null : { priceRange: { minValue: mn, maxValue: mx } };
+      };
+    }
+    function llPlace() {                                  // 선 글씨: 선 끝 오른쪽 → 위 → 아래. 봉을 피하는 자리를 먼저 찾고, 없으면 글씨끼리만 피한다. 겹치면 숨김
+      if (!ui.ll || !ui.ll.length) return;
+      var a = cur(), ts = H.chart.timeScale(), W = plot.clientWidth - H.chart.priceScale('right').width();
+      var PH = H.chart.paneSize ? H.chart.paneSize().height : plot.clientHeight;
+      var lr = ts.getVisibleLogicalRange(), bs = lr ? W / Math.max(1, lr.to - lr.from) : 6, busy = [];
+      function box(e) { return e && e.style.display !== 'none' && e.offsetWidth ? [e.offsetLeft - 2, e.offsetLeft + e.offsetWidth + 2, e.offsetTop - 1, e.offsetTop + e.offsetHeight + 1] : null; }
+      [box(ui.lg), box(ui.pv)].concat((ui.mk || []).map(box)).forEach(function (b) { if (b) busy.push(b); });
+      function hit(b) { for (var k = 0; k < busy.length; k++) { var o = busy[k]; if (b[0] < o[1] && o[0] < b[1] && b[2] < o[3] && o[2] < b[3]) return true; } return false; }
+      function onBar(b) {
+        for (var q = 0; q < a.length; q++) {
+          var xq = ts.timeToCoordinate(a[q].time); if (xq === null || xq + bs / 2 < b[0] || xq - bs / 2 > b[1]) continue;
+          var yh = H.cs.priceToCoordinate(a[q].high), yl = H.cs.priceToCoordinate(a[q].low); if (yh !== null && yl !== null && yl > b[2] - 1 && yh < b[3] + 1) return true;
+        }
+        return false;
+      }
+      ui.ll.forEach(function (E) {
+        var L = E.__l, d = H.ld[L.id] || [], z = d[d.length - 1];
+        E.style.display = 'none';
+        if (!z) return;
+        var x = ts.timeToCoordinate(z.time), y = H.cs.priceToCoordinate(z.value);
+        if (x === null || y === null || !isFinite(x) || !isFinite(y) || x < 0 || x > W || y < 0) return;
+        var cut = y > PH;
+        E.textContent = L.label + ' ' + fmt(z.value) + (cut ? ' ↓' : ''); E.style.visibility = 'hidden'; E.style.display = '';
+        var w = E.offsetWidth, h = E.offsetHeight, yy = cut ? PH - h - 1 : y, done = null, c = [];
+        if (cut) c = [[x - w + 3, yy], [W - w - 1, yy], [x - w + 3, yy - h - 2], [x - 2 * w, yy]];
+        else c = [[x + 6, y - h / 2], [x - w + 3, y - h - 3], [x - w + 3, y + 3], [W - w - 1, y - h - 3], [W - w - 1, y + 3],
+                  [x - w + 3, y - 2 * h - 5], [x - w + 3, y + h + 5], [x - w - 8, y - h / 2], [x - 2 * w - 12, y - h - 3], [x - 2 * w - 12, y + 3]];
+        for (var pass = 0; pass < 2 && !done; pass++) {
+          for (var i = 0; i < c.length && !done; i++) {
+            var x0 = Math.round(c[i][0]), y0 = Math.round(c[i][1]), b = [x0, x0 + w, y0, y0 + h];
+            if (x0 < 0 || x0 + w > W || y0 < 0 || y0 + h > PH || hit(b) || (pass === 0 && onBar(b))) continue;
+            done = b;
+          }
+        }
+        if (!done) { E.style.display = 'none'; E.style.visibility = ''; return; }
+        busy.push([done[0] - 2, done[1] + 2, done[2] - 1, done[3] + 1]);
+        E.style.left = done[0] + 'px'; E.style.top = done[2] + 'px'; E.style.visibility = '';
+      });
     }
     function sync() {
       ui.iv.forEach(function (b) { var on = b.getAttribute('data-iv') === st.iv; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
@@ -323,9 +426,10 @@
       });
     }
     function rng() {
-      var a = cur(), last = a[a.length - 1].time, n = RANGES[st.range];
+      var a = cur(), last = a[a.length - 1].time, n = RANGES[st.range], end = last;
+      lines.forEach(function (L) { var d = H.ld[L.id]; if (d && d.length && d[d.length - 1].time > end) end = d[d.length - 1].time; });   // 마지막 봉 뒤의 선 값까지
       if (fc) {                                           // focus: 처음 화면 = 그 구간. 가격 글씨가 있고 구간 끝이 마지막 봉이면 오른쪽에 빈 칸 약 90px(마지막 지점 글씨 자리)
-        var f0 = Math.max(a[0].time, fc.from), f1 = Math.min(last, fc.to);
+        var f0 = Math.max(a[0].time, fc.from), f1 = Math.min(end, fc.to);
         if (f0 < f1) {
           var tsc = H.chart.timeScale(); tsc.setVisibleRange({ from: f0, to: f1 });
           var lr = priced && fc.to >= last ? tsc.getVisibleLogicalRange() : null, Wp = plot.clientWidth - H.chart.priceScale('right').width();
@@ -333,7 +437,7 @@
           return;
         }
       }
-      if (n) H.chart.timeScale().setVisibleRange({ from: Math.max(a[0].time, monthsBack(last, n)), to: last });
+      if (n) H.chart.timeScale().setVisibleRange({ from: Math.max(a[0].time, monthsBack(last, n)), to: end });
       else H.chart.timeScale().fitContent();
     }
     function apply() {
@@ -341,6 +445,11 @@
       H.cs.setData(a.map(function (b) { return { time: b.time, open: b.open, high: b.high, low: b.low, close: b.close }; }));
       H.vs.setData(a.map(function (b) { return { time: b.time, value: b.vol, color: fade(b.close >= b.open ? c.up : c.dn) }; }));
       MA.forEach(function (x) { H.mas[x.k].setData(sma(a, maLen(x))); });
+      lines.forEach(function (L) {
+        var d = H.ld[L.id] = lineData(L);
+        H.ls[L.id].applyOptions({ pointMarkersVisible: d.length === 1 });
+        H.ls[L.id].setData(d);
+      });
       setMarks(); legend(); sync(); pvSoon();
     }
     function theme() {
@@ -352,6 +461,8 @@
       if (H.pl) H.pl.applyOptions({ color: c.piv });
       if (ui.pv) { ui.pv.style.color = c.pvText; ui.pv.style.background = c.pvBg; }
       (ui.mk || []).forEach(function (L) { L.style.color = c.pvText; L.style.background = c.pvBg; });
+      lines.forEach(function (L) { if (H.ls[L.id]) H.ls[L.id].applyOptions({ color: c.ln[L.id] }); });
+      (ui.ll || []).forEach(function (E) { E.style.color = c.ln[E.__l.id]; E.style.background = c.pvBg; });
       if (H.D) apply();
     }
     function build(lw, j) {
@@ -388,6 +499,13 @@
       MA.forEach(function (x) {
         H.mas[x.k] = H.chart.addSeries(lw.LineSeries, { color: c.ma[x.k], lineWidth: x.lw, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
       });
+      ui.ll = lines.map(function (L) {
+        H.ls[L.id] = H.chart.addSeries(lw.LineSeries, { color: c.ln[L.id], lineWidth: L.dashed ? 1 : 2, lineStyle: L.dashed ? lw.LineStyle.Dashed : lw.LineStyle.Solid,
+          lineType: lw.LineType.WithSteps, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, pointMarkersRadius: 3,
+          autoscaleInfoProvider: lineScale(L) });
+        var E = document.createElement('div'); E.className = 'mtc-ll'; E.setAttribute('aria-hidden', 'true');
+        E.style.color = c.ln[L.id]; E.style.background = c.pvBg; E.style.display = 'none'; E.__l = L; return E;
+      });
       if (hasPiv) {
         H.pl = H.cs.createPriceLine({ price: pv, color: c.piv, lineWidth: 1, lineStyle: lw.LineStyle.Dashed, axisLabelVisible: false, title: '' });
         ui.pv = document.createElement('div'); ui.pv.className = 'mtc-pv'; ui.pv.setAttribute('aria-hidden', 'true');
@@ -400,7 +518,8 @@
         ['pointermove', 'pointerup', 'wheel', 'touchmove', 'touchend', 'dblclick'].forEach(function (ev) { plot.addEventListener(ev, pvSoon, { passive: true }); });
       }
       if (marks.length && lw.createSeriesMarkers) H.mk = lw.createSeriesMarkers(H.cs, []);
-      if (priced && H.mk && !hasPiv) {                    // 가격 글씨 = 확대·이동·크기 변화·세로 축 조작 뒤 1회 다시 놓기(피벗이 있으면 피벗 글씨 갱신 때 같이)
+      ui.ll.forEach(function (E) { plot.appendChild(E); });
+      if (((priced && H.mk) || lines.length) && !hasPiv) {                    // 가격 글씨 = 확대·이동·크기 변화·세로 축 조작 뒤 1회 다시 놓기(피벗이 있으면 피벗 글씨 갱신 때 같이)
         H.chart.timeScale().subscribeVisibleLogicalRangeChange(pvSoon);
         H.chart.timeScale().subscribeSizeChange(pvSoon);
         ['pointerup', 'wheel', 'touchend', 'dblclick'].forEach(function (ev) { plot.addEventListener(ev, pvSoon, { passive: true }); });
@@ -427,6 +546,7 @@
       if (raf) { cancelAnimationFrame(raf); raf = 0; }
       if (ui.pv) { if (ui.pv.parentNode) ui.pv.parentNode.removeChild(ui.pv); ui.pv = null; }
       (ui.mk || []).forEach(function (L) { if (L.parentNode) L.parentNode.removeChild(L); }); ui.mk = null;
+      (ui.ll || []).forEach(function (E) { if (E.parentNode) E.parentNode.removeChild(E); }); ui.ll = null;
       if (mq && mq.removeEventListener) mq.removeEventListener('change', theme);
       if (H.chart) { try { H.chart.remove(); } catch (e) {} H.chart = null; }
       el.__mtc = null;
@@ -435,6 +555,8 @@
     H.pivot = function () { return H.pl ? H.pl.options().price : null; };
     H.pivotLabel = function () { return ui.pv || null; };
     H.markerLabels = function () { return ui.mk || []; };
+    H.lines = function () { return lines.map(function (L) { return { id: L.id, label: L.label, points: H.ls[L.id] ? H.ls[L.id].data() : [], color: H.ls[L.id] ? H.ls[L.id].options().color : null }; }); };
+    H.lineLabels = function () { return ui.ll || []; };
     if ('IntersectionObserver' in window) {
       H.io = new IntersectionObserver(function (es) {
         for (var i = 0; i < es.length; i++) if (es[i].isIntersecting) { H.io.disconnect(); H.io = null; start(); return; }
