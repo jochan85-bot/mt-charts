@@ -26,3 +26,9 @@
 .mtc-mk{position:absolute;left:0;top:0;z-index:2;pointer-events:none;font-size:10px;line-height:1.25;padding:0 3px;border-radius:3px;white-space:nowrap}
 /* lines 의 선 글씨(「청산선 16.70」) — 피벗 글씨와 같은 크기, 글자색 = 선 색. 위치(left·top)는 mtchart.v1.js 가 매번 계산 */
 .mtc-ll{position:absolute;left:0;top:0;z-index:2;pointer-events:none;font-size:10px;line-height:1.25;padding:0 3px;border-radius:3px;white-space:nowrap}
+.mtc-ll small{font-size:8.5px}
+/* lines 의 범례 글(legend)이 있을 때 — 이동평균 줄 아래 선 범례 줄(좁으면 줄 바꿈) · 점선 표시 · 띠 표시 */
+.mtc-lg-r{display:flex;flex-wrap:wrap;align-items:center;white-space:nowrap}
+.mtc-lg .mtc-lg-sep{margin-right:7px}
+.mtc-lg-d{font-weight:700;margin-right:3px}
+.mtc-lg-z{display:inline-block;width:6px;height:9px;margin-right:3px;opacity:.45;vertical-align:-1px}
